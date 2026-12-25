@@ -1,0 +1,227 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Копилот"><meta name="theme-color" content="#111214">
+<link rel="manifest" href="manifest.json"><link rel="apple-touch-icon" href="icon-180.png"><link rel="icon" href="icon-192.png">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Копилот — тренажёр инвестиций</title>
+<meta name="claude:search" content="Симулятор инвестиций на виртуальные рубли. Можно покупать и продавать вымышленные акции, следить за портфелем и проходить короткие уроки. Есть профиль игрока с сохранением прогресса. Тренажёр брокерского приложения для новичков.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;600&display=swap">
+<style>
+:root{--bg:#111214;--card:#18191c;--line:#2b2d31;--ink:#e8e8e6;--mute:#8d9096;--acc:#d9a441;--up:#4cb782;--dn:#e5645c;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);color-scheme:dark}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 "IBM Plex Sans",system-ui,sans-serif;font-variant-numeric:tabular-nums}
+main{max-width:480px;margin:auto;padding:16px}
+h1{font-size:2rem;font-weight:600;margin:2px 0}
+h3{font-size:1rem}
+html{overflow-y:scroll;scrollbar-gutter:stable}
+#view{min-height:100vh}
+.m{color:var(--mute);font-size:.85rem}
+.up{color:var(--up)}.dn{color:var(--dn)}
+.hint{border-left:2px solid var(--acc);padding:2px 0 2px 12px;margin:14px 0}
+.row{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:14px 0;border-bottom:1px solid var(--line)}
+button{font:inherit;font-size:.9rem;background:none;color:var(--ink);border:1px solid var(--line);border-radius:4px;padding:6px 12px;cursor:pointer}
+button[data-buy]{color:var(--up)}button[data-sell]{color:var(--dn)}
+button[data-pick][style*="opacity:1"]{border-color:var(--acc)}
+button:disabled{opacity:.3}
+button:focus-visible,summary:focus-visible{outline:2px solid var(--acc)}
+input{background:var(--card);color:var(--ink);border:1px solid var(--line)}
+nav{display:flex;gap:18px;overflow-x:auto;border-bottom:1px solid var(--line);margin:16px 0 0}
+nav button{border:0;border-bottom:2px solid transparent;border-radius:0;padding:8px 0;color:var(--mute);white-space:nowrap}
+nav button[aria-current=true]{color:var(--ink);border-bottom-color:var(--acc)}
+</style>
+</head>
+<body>
+<main>
+<button data-tab="Профиль" aria-label="Профиль" title="Профиль" style="float:right;width:44px;height:44px;padding:8px;border-radius:50%"><svg viewBox="0 0 24 24" width="28" height="28" fill="currentColor" aria-hidden="true"><circle cx="12" cy="7" r="5"/><path d="M2 22c0-6 4-9 10-9s10 3 10 9z"/></svg></button>
+<div class="m">Всего на счёте. Нажмите на сумму, чтобы сменить валюту</div>
+<h1 id="total" role="button" tabindex="0" title="Сменить валюту" style="cursor:pointer"></h1>
+<div id="profit"></div>
+<div id="chart"></div>
+<div class="m" id="timer"></div>
+<nav id="nav"></nav>
+<div class="hint" id="hint" aria-live="polite"></div>
+<div id="view"></div>
+</main>
+<script>
+const START=10000;
+const stocks=[["Нефтегор","нефть",540],["БанкСевер","банк",290],["Яблоко-Маркет","магазины",1250],["КодТех","айти",3100],["СветЭнерго","энергетика",72],["ГазВолна","газ",180],["МонетаБанк","банк",95],["ПродДом","продукты",640],["СвязьПлюс","связь",420],["ГидроСила","энергетика",150],["ЗолотоРуд","золото",870],["АвиаКрыло","авиаперевозки",54],["АгроПоле","сельское хозяйство",210],["ФармаЛайф","фармацевтика",1130],["СтройДом","строительство",330],["МеталлИнвест","металлы",460],["АвтоМотор","автомобили",720],["ТрансПуть","грузоперевозки",135],["ХимПром","химия",590],["МедиаПульс","медиа",260]].map(([n,s,p])=>({n,s,p,base:p,d:0}));
+const lessons=[
+["1. Что такое акция","Это доля в компании. Купив её, вы становитесь совладельцем. Заработать можно двумя способами: продать дороже, чем купили, или получить дивиденды, то есть часть прибыли. Компания не обязана их платить. В этом тренажёре дивидендов пока нет."],
+["2. Облигация","Это долг: вы даёте деньги компании или государству, а они обещают вернуть их с процентом. Обычно риск ниже, чем у акций, но заёмщик всё же может не расплатиться."],
+["3. Почему меняется цена","Цена зависит от спроса и предложения. На них влияют отчёты компании, новости, ставки, курс валют и настроение людей. Иногда цена движется без понятной причины."],
+["4. Как читать график","Смотрите на весь период, а не на один день. Линия вверх показывает прошлый рост, но не обещает будущий. Сильные скачки означают высокий риск."],
+["5. Как читать новости","Спросите себя: это факт или слух? Повлияет ли это на доходы компании? Не учтено ли это уже в цене? Даже хорошая новость не гарантирует рост."],
+["6. Диверсификация","Не держите всё в одной бумаге. Пример: если вся сумма в одной акции и она упала на 30%, вы теряете 30%. Если акция занимает пятую часть счёта, потеря составит 6%."],
+["7. Математика убытков","После падения на 50% нужен рост на 100%, чтобы вернуться к началу. Было 100 ₽, стало 50 ₽, и эти 50 ₽ нужно удвоить."],
+["8. Комиссия","Здесь она 0,3% за сделку. Купить и продать на 10 000 ₽ по одной цене стоит около 60 ₽. Частая торговля съедает деньги."],
+["9. Эмоции","Страх заставляет продавать на дне, жадность покупать на пике. Заранее решите, зачем покупаете и при каком условии продадите."],
+["10. Перед настоящими деньгами","Сначала отложите запас на несколько месяцев жизни. Не инвестируйте заёмные деньги. Успех в тренажёре не означает, что так же получится на бирже."],
+["11. Японские свечи","Одна свеча показывает четыре цены за период: открытие, закрытие, максимум и минимум. Тело свечи лежит между открытием и закрытием. Зелёная: закрытие выше открытия. Красная: ниже. Тени показывают, куда цена доходила, но где не удержалась."],
+["12. Простые свечные фигуры","Доджи: почти нет тела, покупатели и продавцы в равновесии. Молот: маленькое тело сверху и длинная нижняя тень, после падения может намекать на разворот. Поглощение: тело свечи перекрывает тело предыдущей противоположного цвета. Это подсказки, а не гарантии: фигуры часто ошибаются."],
+["13. Поддержка и сопротивление","Поддержка: уровень, от которого цена раньше не раз отталкивалась вверх. Сопротивление: уровень, где рост останавливался. Это ориентиры, цена может пробить любой из них."],
+["14. Долгий срок и сложный процент","Если доход не забирать, он сам начинает приносить доход. При условных 10% в год 100 000 ₽ превратятся примерно в 259 000 ₽ за 10 лет. На бирже такая доходность не гарантирована."],
+["15. Успех: привычки","Небольшие регулярные шаги обычно дают больше, чем редкий рывок. Выберите одну цель, разбейте её на шаги на неделю и отмечайте сделанное."],
+["16. Успех: ошибки и удача","Записывайте, почему приняли решение, и потом проверяйте. Хороший результат может быть удачей, а плохой получиться при разумном решении. Чужие истории успеха часто молчат о тех, у кого не вышло."],
+["17. Фонды","Фонд собирает деньги многих людей и покупает сразу много бумаг. Одна покупка даёт диверсификацию, но за управление берут комиссию."],
+["18. Инфляция","Деньги со временем покупают меньше. Если доход 8% в год, а инфляция 6%, реальный прирост всего около 2%."],
+["19. Налоги","С прибыли от бумаг и с дивидендов обычно платят налог. Ставки и льготы меняются, поэтому проверяйте действующие правила. В тренажёре налога нет."],
+["20. Дивиденды","Часть прибыли, которую компания раздаёт акционерам. После даты отсечки цена акции часто снижается. Выплаты могут отменить."],
+["21. Ликвидность","Это то, насколько быстро бумагу можно продать по справедливой цене. У редко торгуемых бумаг разница между покупкой и продажей больше."],
+["22. Риск и доходность","Чем выше возможный доход, тем обычно выше и риск потерь. Обещание большого дохода без риска является поводом насторожиться."],
+["23. Горизонт вложений","Деньги, которые понадобятся скоро, не стоит держать в акциях: к нужной дате цена может упасть."],
+["24. Оценка компании: P/E","Цена акции, делённая на годовую прибыль на акцию. 500 ₽ и 50 ₽ прибыли дают P/E 10. Сравнивать лучше компании одной отрасли."],
+["25. Регулярные покупки","Если вкладывать одну и ту же сумму раз в месяц, при низкой цене вы купите больше бумаг, при высокой меньше. От убытков это не защищает."],
+["26. Стоп-лосс","Заявка на продажу, если цена опустится до заданного уровня. Ограничивает убыток, но при резком скачке сделка может пройти по худшей цене."],
+["27. Кредитное плечо","Торговля на заёмные деньги увеличивает и прибыль, и убыток. При плече 2 к 1 падение цены на 50% съедает все ваши деньги. Новичкам лучше без него."],
+["28. Мошенники","Тревожные признаки: гарантированный доход, спешка, просьба перевести деньги на личную карту или назвать код из СМС. Проверяйте лицензию на сайте Банка России."],
+["29. Брокерский счёт","Покупать бумаги на бирже можно через брокера. До открытия счёта сравните комиссии, тарифы и наличие лицензии."],
+["30. Личный план","Запишите цель, срок, сумму и допустимый убыток. Проверяйте план время от времени, а не после каждого скачка цены."]];
+let st={cash:START,own:{},cost:{},tab:"Рынок",hint:"Начните с одной акции любой компании. Цены обновляются сами каждые 5 минут.",day:1};
+try{const s=JSON.parse(localStorage.getItem("kopilot"));if(s){st=s.st;s.p.forEach((p,i)=>stocks[i].p=p)}}catch(e){}
+const $=id=>document.getElementById(id);
+const openK=new Map();
+const CUR=[["₽",1],["$",82.3316],["£",105.3268],["₸",.177408]];
+const rub=v=>{const [s,k]=CUR[st.cur||0];return (v/k).toLocaleString("ru-RU",{maximumFractionDigits:2})+" "+s};
+$("total").addEventListener?.("click",swap);
+$("total").addEventListener?.("keydown",e=>{if(e.key=="Enter"||e.key==" "){e.preventDefault();swap()}});
+function swap(){st.cur=((st.cur||0)+1)%CUR.length;st.saved=Date.now();render();save()}
+const worth=()=>st.cash+stocks.reduce((a,x,i)=>a+x.p*(st.own[i]||0),0);
+st.h=st.h||stocks.map(x=>{const a=[x.p];for(let k=0;k<19;k++)a.unshift(a[0]/(1+(Math.random()-.48)*.1));return a});
+st.th=st.th||[worth()];
+function line(a,h){const lo=Math.min(...a),r=Math.max(...a)-lo;const pts=a.map((v,i)=>(a.length>1?i*300/(a.length-1):0)+","+(r?h-3-(v-lo)/r*(h-6):h/2)).join(" ");return `<svg viewBox="0 0 300 ${h}" preserveAspectRatio="none" width="100%" height="${h}" role="img" aria-label="График: от ${rub(a[0])} до ${rub(a[a.length-1])}" style="display:block;color:var(${a[a.length-1]<a[0]?"--dn":"--up"})"><polyline points="${pts}" fill="none" stroke="currentColor" stroke-width="2" vector-effect="non-scaling-stroke"/></svg>`}
+function render(){
+ if(st.start!==START){st.start=START;st.cash=START;st.own={};st.cost={};st.th=[START];st.deals=0}
+ document.querySelectorAll?.("#view details").forEach(d=>openK.set(d.dataset.k,d.open));
+ const t=worth(),d=t-START;
+ $("total").textContent=rub(t);
+ $("profit").className=d<0?"dn":"up";
+ $("profit").textContent=(d<0?"Убыток ":"Прибыль ")+rub(Math.abs(d))+", свободно "+rub(st.cash);
+ $("nav").innerHTML=["Рынок","Свечи","Портфель","Новости","Уроки"].map(n=>`<button aria-current="${n==st.tab}" data-tab="${n}">${n}</button>`).join("");
+ $("hint").textContent=st.hint;
+ st.th[st.th.length-1]=t;
+ $("chart").innerHTML=st.th.length>1?line(st.th,90)+`<div class="m">Стоимость счёта по дням. Минимум ${rub(Math.min(...st.th))}, максимум ${rub(Math.max(...st.th))}</div>`:'<p class="m">График счёта появится после первого обновления цен.</p>';
+ let h="";
+ const card=z=>`<div class="row"><div style="width:100%">${pic(kind[z.i]??z.i%5,z.e)}<b>${stocks[z.i].n}</b><div>${(extra[z.i]||texts[z.i%5])[z.e>0?0:1]}</div></div></div>`;
+ if(st.tab=="Новости")h='<p class="m">Свежие новости могут повлиять на цену в следующий день. Сбываются не всегда.</p>'+st.news.map(card).join("")+(st.old.length?'<h3>Прошлые</h3>'+st.old.map(card).join(""):"");
+ else if(st.tab=="Профиль")h=profile();
+ else if(st.tab=="Свечи")h=candles();
+ else if(st.tab=="Уроки")h=lessons.map(([a,b])=>`<details class="row" style="display:block" data-k="${a}"><summary><b>${a}</b></summary><p>${b}</p></details>`).join("");
+ else{
+  list().forEach(i=>{const x=stocks[i],q=st.own[i]||0;if(st.tab=="Портфель"&&!q)return;
+   const r=q?x.p*q-st.cost[i]:0;
+   h+=`<details class="row" style="display:block" data-k="${st.tab}${i}"><summary><b>${x.n}</b><span style="float:right">${rub(x.p)} ${pct(i)}</span></summary>${line([...st.h[i].slice(-29),x.p],44)}<div class="m">${x.s}, у вас ${q} шт.</div>${st.tab=="Портфель"?`<div class="${r<0?"dn":"up"}">${r<0?"":"+"}${rub(r)}</div>`:""}${st.tab=="Портфель"?trade(i,1):picker(i)}</details>`});
+  if(!h)h=st.tab=="Портфель"?'<p class="m">Портфель пуст. Купите первую акцию на вкладке «Рынок».</p>':'<p class="m">Сейчас таких компаний нет.</p>';
+  if(st.tab=="Рынок")h=filters()+h;
+  h+=`<p class="m">Компании и цены вымышленные. Это тренажёр, а не инвестиционный совет.</p>`;
+ }
+ $("view").innerHTML=h;
+ document.querySelectorAll?.("#view details").forEach(d=>{if(openK.has(d.dataset.k))d.open=openK.get(d.dataset.k)});
+ try{localStorage.setItem("kopilot",JSON.stringify({st,p:stocks.map(x=>x.p)}))}catch(e){}
+}
+function pic(i,e){const g=e>0,id="k"+(g?1:0);
+const R=(x,y,w,h,f,o=1)=>`<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="${f}" opacity="${o}"/>`;
+const P=(d,f,s="none",w=2)=>`<path d="${d}" fill="${f}" stroke="${s}" stroke-width="${w}"/>`;
+const C=(x,y,r,f,o=1)=>`<circle cx="${x}" cy="${y}" r="${r}" fill="${f}" opacity="${o}"/>`;
+const many=(n,f)=>Array.from({length:n},(_,k)=>f(k)).join("");
+const man=(x,y,c)=>C(x,y-17,3.5,"#d9a882")+P(`M${x-4} ${y-4}q0-10 4-10t4 10z`,c)+P(`M${x-2} ${y-5}v7M${x+2} ${y-5}v7`,"none","#222");
+const smoke=(x,y,c)=>many(7,k=>C(x+k*9+(k%2)*5,y-k*9,7+k*3,c,.75-k*.08));
+const fire=(x,y)=>P(`M${x-22} ${y}q-4-22 10-32q0 14 8 16q-2-24 12-36q-2 22 12 30q4-6 3-14q14 18 2 36z`,"#f0641e")+P(`M${x-10} ${y}q-2-14 9-22q1 10 9 12q6 4 3 10z`,"#ffd23f");
+let s=R(0,0,300,160,`url(#${id})`)+(g?C(248,34,26,"#fff3b0",.35)+C(248,34,13,"#fff6cc"):"")+many(9,k=>C(20+k*34,18+(k*13)%24,14+k%3*4,g?"#fff":"#272a3d",g?.35:.6))+P("M0 112L45 86L95 108L150 80L215 110L260 90L300 104V160H0Z",g?"#7f9bb5":"#2b2f45")+R(0,120,300,40,g?"#6f7f4f":"#2a2a30");
+const tower=x=>P(`M${x-18} 126L${x} 46L${x+18} 126M${x-13} 104L${x+9} 86L${x-7} 68M${x+13} 104L${x-9} 86L${x+7} 68`,"none","#23252e");
+const block=(x,y,w,h,c,lit)=>R(x,y,w,h,c)+R(x+w-7,y,7,h,"#000",.25)+many(Math.floor((w-10)/11)*Math.floor((h-8)/13),k=>{const n=Math.floor((w-10)/11);return R(x+5+k%n*11,y+6+Math.floor(k/n)*13,6,8,lit&&k%3!=1?"#ffe08a":"#3d4a63")});
+if(i==0)s+=tower(70)+tower(235)+R(120,112,70,6,"#333")+P("M145 114L157 82L170 114M126 78L188 92","none","#1c1d24",5)+P("M126 68q-14 6-6 24l10-2z","#1c1d24")+(g?man(205,136,"#e8871e")+man(220,138,"#e8871e"):smoke(235,70,"#15151a")+fire(235,128)+R(30,128,40,14,"#b3261e")+C(38,143,5,"#111")+C(62,143,5,"#111")+man(96,142,"#e8c01e"));
+if(i==1)s+=R(80,62,140,66,"#d8d2c4")+P("M72 64L150 30L228 64Z","#c4bcaa")+many(5,k=>R(92+k*27,70,10,50,"#f4f0e6")+R(98+k*27,70,4,50,"#000",.15))+R(70,120,160,6,"#aaa294")+R(64,126,172,6,"#948c7e")+(g?many(14,k=>R(20+(k*47)%260,20+(k*29)%90,4,7,["#e5484d","#ffd23f","#3f4fd8"][k%3]))+man(45,146,"#24365e")+man(256,148,"#7a2e4e"):P("M150 40l-8 24l12 14l-9 30","none","#3a2f2f")+many(8,k=>man(12+k*9,146,k%2?"#333a55":"#554038"))+many(40,k=>P(`M${(k*53)%300} ${(k*31)%140}l-4 11`,"none","#9fb4d8",1)));
+if(i==2)s+=block(40,40,220,56,"#b5562f",g)+R(40,96,220,34,"#e9e4da")+many(9,k=>P(`M${40+k*24.4} 92h24.4l-3 14q-9 6-18 0z`,k%2?"#fff":g?"#d6333f":"#6b5a5e"))+many(4,k=>R(52+k*52,108,40,22,g?"#ffe9a8":"#666a72")+(g?"":many(4,j=>R(52+k*52,110+j*5,40,2,"#3c3f46"))))+(g?many(9,k=>man(30+k*30,146+k%3*3,["#24365e","#b3261e","#2f6b4a"][k%3]))+C(30,60,8,"#e5484d")+C(272,52,8,"#ffd23f")+P("M30 68v45M272 60v50","none","#444",1):man(150,148,"#333a55"));
+if(i==3)s+=block(20,34,60,94,"#40577a",g)+block(222,50,62,78,"#56657f",g)+R(92,58,116,70,"#15171f")+R(98,64,104,56,g?"#1f7a5a":"#7a1f2c")+P(g?"M106 110l22-12l18 6l22-26l24-12":"M150 74l24 38h-48zM150 86v12M150 103v3","none",g?"#8dffc4":"#ffd2d2",4)+R(84,128,132,6,"#9aa0ad")+man(62,147,g?"#2f6b4a":"#553333")+man(240,148,"#24365e")+(g?many(12,k=>C(95+(k*37)%110,20+(k*11)%34,2,"#ffd23f")):smoke(205,60,"#4a4a55")+fire(212,128));
+if(i==4)s+=tower(36)+tower(274)+P("M36 46Q155 80 274 46M36 68Q155 104 274 68","none","#23252e",1)+(g?block(75,76,34,52,"#394a6b",1)+block(116,58,40,70,"#2f3d5c",1)+block(164,84,30,44,"#46587a",1)+block(200,66,32,62,"#35456a",1)+P("M152 8l-16 30h12l-8 26l28-36h-13l9-20z","#ffd23f"):R(88,86,120,42,"#6d6560")+R(105,44,18,44,"#8d837c")+R(160,54,18,34,"#8d837c")+smoke(114,40,"#77727a")+P("M232 128V34h-70M162 34v22","none","#e0a81e",4)+R(152,54,20,9,"#e0a81e")+R(60,132,180,5,"#e0a81e")+man(80,148,"#e8871e")+man(225,148,"#e8871e"));
+return `<svg viewBox="0 0 300 160" width="100%" role="img" aria-label="Иллюстрация к новости" style="display:block;border-radius:8px;margin-bottom:8px"><defs><linearGradient id="${id}" x2="0" y2="1"><stop offset="0" stop-color="${g?"#3f86d6":"#14162b"}"/><stop offset=".8" stop-color="${g?"#ffd9a8":"#a0533f"}"/></linearGradient></defs>${s}</svg>`}
+const extra={5:["Газ дорожает","Авария на газопроводе"],10:["Золото дорожает","Обвал в шахте"],11:["Открыты новые рейсы","Топливо резко подорожало"],12:["Собран рекордный урожай","Засуха погубила посевы"],13:["Одобрено новое лекарство","Испытания лекарства провалились"],14:["Получен крупный заказ на жильё","Продажи квартир упали"],15:["Спрос на сталь растёт","Цены на металл падают"],16:["Новая модель раскупается","Отзывают партию машин"],17:["Объём грузов вырос","Маршруты простаивают"],18:["Подписан экспортный контракт","Утечка на заводе"],19:["Аудитория сервиса растёт","Рекламодатели уходят"]},kind={10:0,11:4,12:2,13:3,14:4,15:0,16:4,17:4,18:0,19:3};
+const texts=[["Нефть дорожает на мировом рынке","Авария на одном из месторождений"],["Банк отчитался о рекордной прибыли","Растёт число невозвращённых кредитов"],["Открывается 200 новых магазинов","Покупатели стали тратить меньше"],["Новое приложение бьёт рекорды скачиваний","Крупный сбой сервисов компании"],["Тарифы на электричество повышают","Станцию закрывают на дорогой ремонт"]];
+function move(i,day,prev){const n=Math.random()-.5,{p,base}=stocks[i];return [3*Math.sin((day+i)/3)+n*3,.5+n*2,.6*prev+n*5,.3+n*18,(base-p)/base*20+n*4][i%5]}
+function news(){const ids=stocks.map((x,i)=>i).sort(()=>Math.random()-.5).slice(0,5);return ids.map(i=>({i,e:Math.random()<.5?1:-1,day:st.day}))}
+if(!st.news){st.h=stocks.map((x,i)=>{const a=[x.p];let d=0;for(let k=0;k<29;k++){d=move(i,k,d);a.push(a[k]*(1+d/100))}return a.map(v=>v*x.p/a[29])});st.news=news();st.old=[]}
+stocks.forEach((x,i)=>{if(st.h[i])return;const a=[x.p];let d=0;for(let k=0;k<29;k++){d=move(i,k,d);a.push(a[k]*(1+d/100))}st.h[i]=a.map(v=>v*x.p/a[29])});
+stocks.forEach((x,i)=>{if(st.k?.[i])return;st.k=st.k||[];const now=x.p,a=[];for(let j=0;j<30;j++)a.push(bar(i,a[j-1]?.c));const f=now/x.p;a.forEach(z=>{for(const key in z)z[key]*=f});x.p=now;st.k[i]=a});
+render();
+let armed=false;
+document.addEventListener("click",e=>{
+ const b=e.target.closest("button");if(!b)return;const k=b.dataset;
+ if(k.tab)st.tab=k.tab;
+ if(k.pick)st.pick=+k.pick;
+ if(k.filter)st.filter=k.filter;
+ if(k.q||k.set){const [i,v]=(k.q||k.set).split(":").map(Number);st.qtys=st.qtys||{};st.qtys[i]=k.set?v:Math.max(1,Math.min(999,(st.qtys[i]||1)+v))}
+ if(k.buy){const i=+k.buy,n=+k.n||1,p=stocks[i].p,c=p*1.003*n;if(c<=st.cash){st.cash-=c;st.own[i]=(st.own[i]||0)+n;st.cost[i]=(st.cost[i]||0)+c;
+  st.hint=p*st.own[i]/worth()>.3?`${stocks[i].n} — уже больше 30% счёта. Добавьте другую отрасль, чтобы снизить риск.`:`Куплено ${n} шт. Комиссия ${rub(p*.003*n)} уже учтена.`}}
+ if(k.sell){const i=+k.sell,n=Math.min(+k.n||1,st.own[i]||0);if(n){const p=stocks[i].p*.997,avg=st.cost[i]/st.own[i];st.cash+=p*n;st.own[i]-=n;st.cost[i]-=avg*n;
+  st.hint=p<avg?"Вы продали дешевле покупки и зафиксировали убыток. Это нормально, если решение обдуманное.":"Прибыль зафиксирована."}}
+ if("next" in k){st.day++;stocks.forEach((x,i)=>{let d=move(i,st.day,x.d);const w=st.news.find(z=>z.i==i);if(w&&Math.random()<.8)d+=w.e*(4+Math.random()*4);x.d=d;x.p=Math.max(1,Math.round(x.p*(1+d/100)*100)/100)});
+  st.old=[...st.news,...st.old].slice(0,10);st.news=news();
+  stocks.forEach((x,i)=>st.h[i]=[...st.h[i],x.p].slice(-60));st.th=[...st.th,worth()].slice(-60);
+  st.hint=stocks.some(x=>x.d<-3)?"Кто-то сильно упал. Не спешите продавать в панике.":"Прошёл день. Один день мало что говорит о компании."}
+ if("reset" in k){if(!armed){armed=true;b.textContent="Нажмите ещё раз, чтобы стереть прогресс";return}
+  try{localStorage.removeItem("kopilot")}catch(e){}st.cash=START;st.own={};st.cost={};st.th=[START];st.day=1;st.news=news();st.old=[];st.tab="Рынок";st.hint="Счёт обнулён. Попробуйте другую стратегию."}
+ armed=false;render();
+});
+function bar(i,from){const x=stocks[i],v=[1,.6,1,2.2,.9][i%5];let p=x.p;const o=from??p;let hi=Math.max(o,p),lo=Math.min(o,p);
+ for(let j=0;j<4;j++){p=Math.max(1,p*(1+(Math.random()-.5)*v/100));hi=Math.max(hi,p);lo=Math.min(lo,p)}
+ x.p=Math.round(p*100)/100;return {o,c:x.p,hi,lo}}
+function trade(i,n){const q=st.own[i]||0,poor=st.cash<stocks[i].p*1.003*n;return `<p><button data-buy="${i}" data-n="${n}" ${poor?"disabled":""}>Купить ${n}</button> <button data-sell="${i}" data-n="${n}" ${q?"":"disabled"}>Продать ${q?Math.min(n,q):n}</button>${poor?` <span class="m">Не хватает денег</span>`:""}</p>`}
+function picker(i){const n=st.qtys?.[i]||1;return `<p>Штук: <button data-q="${i}:-1">−</button> <b>${n}</b> <button data-q="${i}:1">+</button> ${[1,5,10,50].map(v=>`<button data-set="${i}:${v}">${v}</button>`).join(" ")}</p>${trade(i,n)}`}
+function ch(i){const a=st.h[i];return (stocks[i].p/a[Math.max(0,a.length-12)]-1)*100}
+function pct(i){const v=ch(i);return `<span class="${v<0?"dn":"up"}">${v>0?"+":""}${v.toFixed(1)}%</span>`}
+function list(){const a=stocks.map((x,i)=>i),f=st.tab=="Рынок"&&st.filter;
+ if(f=="up")return a.filter(i=>ch(i)>0).sort((x,y)=>ch(y)-ch(x)).slice(0,5);
+ if(f=="down")return a.filter(i=>ch(i)<0).sort((x,y)=>ch(x)-ch(y)).slice(0,5);
+ if(f=="cheap")return a.filter(i=>stocks[i].p<=300);
+ return a}
+function filters(){return `<p>${[["all","Все"],["up","Лидеры дня"],["down","Лидеры падения"],["cheap","До "+rub(300)]].map(([v,n])=>`<button data-filter="${v}" style="margin:2px;${(st.filter||"all")==v?"border-color:var(--acc)":""}">${n}</button>`).join("")}</p>`}
+function candles(){
+ const i=st.pick||0,x=stocks[i],q=st.own[i]||0,c=st.k[i];
+ const min=Math.min(...c.map(z=>z.lo)),max=Math.max(...c.map(z=>z.hi)),y=v=>6+(max-v)/(max-min||1)*188;
+ const svg=c.map((z,k)=>{const X=k*10+5,f=`var(${z.c<z.o?"--dn":"--up"})`;return `<path d="M${X} ${y(z.hi)}V${y(z.lo)}" style="stroke:${f}"/><rect x="${X-3.5}" y="${y(Math.max(z.o,z.c))}" width="7" height="${Math.max(1,Math.abs(y(z.o)-y(z.c)))}" style="fill:${f}"/>`}).join("");
+ const l=c[c.length-1];
+ return `<div>${stocks.map((s,j)=>`<button data-pick="${j}" style="margin:2px;opacity:${j==i?1:.55}">${s.n}</button>`).join("")}</div><div class="row" style="display:block"><b>${x.n}: ${rub(x.p)}</b><svg viewBox="0 0 ${c.length*10} 200" width="100%" role="img" aria-label="Свечной график ${x.n}">${svg}</svg><div class="m">Последняя свеча: открытие ${rub(l.o)}, закрытие ${rub(l.c)}, максимум ${rub(l.hi)}, минимум ${rub(l.lo)}</div><p>У вас ${q} шт. <span class="m" id="ktimer">Новая свеча каждые 30 секунд</span></p>${picker(i)}</div><p class="m">Зелёная свеча: цена за период выросла, красная: упала. Тело показывает открытие и закрытие, тонкие тени: максимум и минимум.</p>`}
+function tick(){
+ const P=5*60*1000,now=Date.now();
+ if(!st.last){st.last=now;render()}
+ let n=Math.floor((now-st.last)/P);
+ if(n>0){st.last+=n*P;for(n=Math.min(n,30);n--;){const b=document.createElement("button");b.dataset.next="";document.body.append(b);b.click();b.remove()}}
+ const s=Math.max(0,Math.ceil((st.last+P-now)/1000));
+ const B=30000;if(!st.kt)st.kt=now;let m=Math.floor((now-st.kt)/B);
+ if(m>0){st.kt+=m*B;for(m=Math.min(m,30);m--;)stocks.forEach((x,i)=>st.k[i]=[...st.k[i],bar(i,st.k[i].at(-1).c)].slice(-30));if(document.activeElement?.id!="name")render()}
+ const kt=$("ktimer");if(kt)kt.textContent=`Новая свеча через ${Math.max(0,Math.ceil((st.kt+B-now)/1000))} с`;
+ $("timer").textContent=`Новости и крупное движение через ${Math.floor(s/60)}:${String(s%60).padStart(2,"0")}`;
+}
+tick();setInterval(tick,1000);
+var ref=null,timer=null,busy=false,status;
+function esc(v){return String(v).replace(/[&<>"']/g,c=>"&#"+c.charCodeAt(0)+";")}
+function device(){try{let d=localStorage.getItem("kopilot_dev");if(!d){d=new Date().toLocaleDateString("ru-RU");localStorage.setItem("kopilot_dev",d)}return "Это устройство запомнено с "+esc(d)+". Прогресс сохраняется в этом браузере."}catch(e){return "Браузер не даёт запомнить это устройство."}}
+function profile(){return `<div class="row" style="display:block"><label>Имя бизнесмена<br><input id="name" maxlength="20" value="${esc(st.name||"")}" style="font:inherit;width:100%;box-sizing:border-box;padding:8px;border-radius:8px"></label><p>Сделок: ${st.deals||0}.</p><p class="m">${device()}</p><p class="m" id="cloud">${status||"Подключаюсь к облаку…"}</p></div>`}
+function setStatus(t){status=t;const el=$("cloud");if(el)el.textContent=t}
+function save(){
+ try{localStorage.setItem("kopilot",JSON.stringify({st,p:stocks.map(x=>x.p)}))}catch(e){}
+ if(!ref||!st.saved)return;
+ clearTimeout(timer);
+ timer=setTimeout(async()=>{if(busy)return save();busy=true;
+  try{await ref.set({json:JSON.stringify({st,p:stocks.map(x=>x.p)})});setStatus("Прогресс сохранён в облаке.")}
+  catch(e){setStatus("Не удалось сохранить в облако. Прогресс есть в этом браузере.")}
+  busy=false},1500);
+}
+document.addEventListener("click",e=>{const b=e.target.closest("button");if(!b)return;
+ if(e.isTrusted){st.saved=Date.now();if(b.dataset.buy||b.dataset.sell)st.deals=(st.deals||0)+1}
+ save()});
+document.addEventListener("input",e=>{if(e.target.id=="name"){st.name=e.target.value;st.saved=Date.now();save()}});
+(async()=>{
+ const off="Облако недоступно. Прогресс хранится только в этом браузере.";
+ try{
+  const db=await window.claude?.use("db"),user=await window.claude?.use("user"),id=user&&await user.id();
+  if(!db||!id)return setStatus(off);
+  const doc=db.doc("data/users/"+id+"/save"),snap=await doc.get();
+  if(snap.exists){const d=JSON.parse(snap.data().json);if((d.st.saved||0)>(st.saved||0)){Object.assign(st,d.st);d.p.forEach((p,i)=>stocks[i].p=p);render()}}
+  ref=doc;setStatus("Облако подключено.");save();
+ }catch(e){setStatus(off)}
+})();
+</script>
+</body>
+</html>
